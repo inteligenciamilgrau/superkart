@@ -3358,16 +3358,39 @@ fxPass.setSize=()=>{
    um a dois segundos numa máquina que aguenta. Quem tem folga não perde nada;
    quem não tem, não leva o tranco. */
 let curPR=Math.min(devicePixelRatio,1);
-function applySize(){
+/* ===================== REDIMENSIONAR SEM MOER A GPU =====================
+   `applySize` não é barato: `composer.setSize` destrói e recria os DOIS alvos de
+   composição, e `bloom.setSize` refaz a cadeia inteira de mipmaps. São mais de
+   dez texturas de tela cheia devolvidas e realocadas a cada chamada — numa tela
+   grande com `devicePixelRatio` 2, dezenas de MB de cada vez, e o driver precisa
+   ter o conjunto NOVO e o VELHO ao mesmo tempo durante a troca.
+   O tratador antigo chamava isso a cada evento `resize`. O navegador dispara
+   `resize` CONTINUAMENTE enquanto se arrasta a borda da janela, ao maximizar, ao
+   entrar e sair de tela cheia e **ao abrir ou fechar o console** — dezenas de
+   vezes por segundo. Isso são centenas de alocações e liberações de textura
+   grande por segundo: exatamente o pico repentino de memória que derrubou a
+   placa, e explica por que aconteceu em pistas diferentes e sem relação com o
+   que estava na tela.
+   Agora o evento só marca a intenção, e a reconstrução acontece UMA vez depois
+   que o tamanho parou de mudar. O `force` é para a chamada inicial, e a guarda
+   de "nada mudou" evita refazer tudo quando o tamanho volta ao que já era. */
+let szTimer=0, szW=-1, szH=-1, szPR=-1, szCount=0;
+function applySize(force){
+  const w=innerWidth, h=innerHeight;
+  if(!force && w===szW && h===szH && Math.abs(curPR-szPR)<1e-6) return;
+  szW=w; szH=h; szPR=curPR; szCount++;
   renderer.setPixelRatio(curPR);
-  camera.aspect=innerWidth/innerHeight; camera.updateProjectionMatrix();
-  renderer.setSize(innerWidth,innerHeight);
-  composer.setSize(innerWidth,innerHeight);
-  bloom.setSize(innerWidth*0.5,innerHeight*0.5);
+  camera.aspect=w/h; camera.updateProjectionMatrix();
+  renderer.setSize(w,h);
+  composer.setSize(w,h);
+  bloom.setSize(w*0.5,h*0.5);
   fxPass.setSize();
 }
-addEventListener('resize',()=>{ applySize(); });
-applySize();
+addEventListener('resize',()=>{
+  clearTimeout(szTimer);
+  szTimer=setTimeout(()=>applySize(),200);
+});
+applySize(true);
 
 /* ===================== CONFIG GLOBAL ===================== */
 const CFG = {
