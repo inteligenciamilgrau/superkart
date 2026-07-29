@@ -2733,7 +2733,99 @@ THREE.ShaderChunk.tonemapping_pars_fragment=THREE.ShaderChunk.tonemapping_pars_f
 	return saturate( color / max( wn.g, 1e-4 ) );`);
 
 const canvasEl=$('scene');
-const renderer=new THREE.WebGLRenderer({canvas:canvasEl,antialias:false,powerPreference:'high-performance',stencil:false});
+/* ===================== CONTEXTO WEBGL =====================
+   `new WebGLRenderer` PODE falhar, e quando falha o módulo inteiro morre na
+   linha seguinte: tela preta, sem uma palavra para o jogador, e um rastro de
+   pilha no console que só diz respeito a quem escreveu o jogo.
+
+   `powerPreference:'high-performance'` não é um pedido inocente no Windows: ele
+   manda o navegador amarrar o contexto à GPU DEDICADA. Se aquele adaptador
+   estiver desligado, ocupado ou em estado ruim, a criação falha — com uma
+   mensagem que fala de VENDOR/DEVICE e não ajuda ninguém — enquanto um contexto
+   sem preferência de adaptador subiria normalmente. Por isso três tentativas, da
+   mais exigente para a mais modesta, antes de desistir. */
+function mtlNovoRenderer(){
+  const base={canvas:canvasEl,antialias:false,stencil:false};
+  const tentativas=[
+    Object.assign({},base,{powerPreference:'high-performance'}),
+    base,                                  // o navegador escolhe o adaptador
+    {canvas:canvasEl}                      // último recurso: só o essencial
+  ];
+  let erro=null;
+  for(const opt of tentativas){
+    try{ return new THREE.WebGLRenderer(opt); }catch(e){ erro=e; }
+  }
+  throw erro||new Error('WebGL indisponível');
+}
+/* Sem contexto não há jogo — mas há como dizer isso em português, na tela, com
+   o que a pessoa pode fazer a respeito. */
+function mtlSemWebGL(){
+  const lo=document.getElementById('loading'); if(lo)lo.style.display='none';
+  const d=document.createElement('div');
+  d.setAttribute('style','position:fixed;inset:0;z-index:99;display:grid;place-items:center;'+
+    'padding:24px;background:#04060d;color:#eaf4ff;font:15px/1.6 "Trebuchet MS",system-ui,sans-serif');
+  d.innerHTML='<div style="max-width:560px">'+
+    '<div style="font-family:\'Arial Black\',Impact,sans-serif;font-size:26px;letter-spacing:.06em;'+
+    'color:#22e6ff;margin-bottom:14px">SEM ACELERAÇÃO 3D</div>'+
+    '<p style="margin-bottom:12px">Seu navegador não conseguiu abrir um contexto <b>WebGL</b>. '+
+    'Isso acontece antes de o jogo desenhar qualquer coisa — não é a página que travou, '+
+    'é o acesso à placa de vídeo que está indisponível.</p>'+
+    '<p style="margin-bottom:8px;color:#a9cfe4">O que costuma resolver:</p>'+
+    '<ul style="margin:0 0 14px 20px;color:#a9cfe4">'+
+    '<li>Reiniciar o navegador (fechar todas as janelas).</li>'+
+    '<li>Ativar a aceleração por hardware nas configurações do navegador.</li>'+
+    '<li>Conferir o diagnóstico em <b>chrome://gpu</b> (ou <b>edge://gpu</b>) — '+
+    'a linha <i>WebGL</i> diz se está por hardware, por software ou desligada.</li>'+
+    '<li>Atualizar o driver de vídeo.</li></ul>'+
+    '<p style="color:#7ea6bd;font-size:13px">Se qualquer outra página 3D também falhar, '+
+    'o problema é do navegador ou do driver, não deste jogo.</p></div>';
+  document.body.appendChild(d);
+}
+let renderer;
+try{ renderer=mtlNovoRenderer(); }
+catch(e){ mtlSemWebGL(); throw e; }
+
+/* ===================== PERDA DE CONTEXTO =====================
+   O contexto WebGL pode ser retirado com o jogo rodando: o driver de vídeo
+   reinicia (no Windows, o watchdog derruba a GPU quando um quadro demora demais),
+   o processo de GPU do navegador cai, a máquina dorme. Sem tratamento, o que
+   acontece é o pior dos mundos — o laço continua chamando `render()` num contexto
+   morto, o console enche de erro e a tela fica preta sem explicação.
+   `preventDefault()` no evento não é detalhe: é ele que diz ao navegador que
+   esta página QUER o contexto de volta. Sem ele o navegador trata a perda como
+   definitiva e não tenta restaurar. */
+let mtlCtxVivo=true;
+function mtlAvisoContexto(){
+  const d=document.createElement('div');
+  d.id='ctxLost';
+  d.setAttribute('style','position:fixed;inset:0;z-index:99;display:grid;place-items:center;'+
+    'padding:24px;background:rgba(4,6,13,.94);color:#eaf4ff;'+
+    'font:15px/1.6 "Trebuchet MS",system-ui,sans-serif;text-align:center');
+  d.innerHTML='<div style="max-width:520px">'+
+    '<div style="font-family:\'Arial Black\',Impact,sans-serif;font-size:24px;letter-spacing:.06em;'+
+    'color:#ffcc33;margin-bottom:12px">A PLACA DE VÍDEO REINICIOU</div>'+
+    '<p style="margin-bottom:16px">O navegador tirou o acesso 3D da página no meio do jogo. '+
+    'Isso costuma ser o driver de vídeo se recuperando de um travamento — recarregar resolve.</p>'+
+    '<button id="ctxReload" style="pointer-events:auto;cursor:pointer;border:none;border-radius:12px;'+
+    'padding:12px 26px;font-family:\'Arial Black\',Impact,sans-serif;letter-spacing:.1em;font-size:15px;'+
+    'color:#04121a;background:linear-gradient(180deg,#5ff0ff,#1aa6d8)">RECARREGAR</button>'+
+    '<p style="margin-top:16px;color:#7ea6bd;font-size:13px">Se voltar a acontecer, baixe '+
+    '<b>QUALIDADE GRÁFICA</b> nos Ajustes: isso reduz resolução, sombras e brilho.</p></div>';
+  document.body.appendChild(d);
+  const b=document.getElementById('ctxReload');
+  if(b)b.addEventListener('click',()=>location.reload());
+}
+canvasEl.addEventListener('webglcontextlost',e=>{
+  e.preventDefault();
+  mtlCtxVivo=false;
+  if(!document.getElementById('ctxLost')) mtlAvisoContexto();
+},false);
+canvasEl.addEventListener('webglcontextrestored',()=>{
+  /* Reconstruir à mão TUDO que estava na GPU — textura, malha, alvo de render,
+     shader — é grande e fácil de errar em silêncio. Recarregar é honesto: custa
+     um segundo e devolve o jogo em estado conhecido. */
+  location.reload();
+},false);
 renderer.setPixelRatio(Math.min(devicePixelRatio,2));
 renderer.setSize(innerWidth,innerHeight);
 renderer.shadowMap.enabled=true;
@@ -3249,7 +3341,17 @@ fxPass.setSize=()=>{
   fxPass.uniforms.texel.value.set(1/Math.max(1,s.x),1/Math.max(1,s.y));
 };
 
-let curPR=Math.min(devicePixelRatio,1.75);
+/* ESCALA DE RENDER INICIAL — conservadora de propósito.
+   O teto (`PR_MAX_USER`, em 10) continua o mesmo; o que muda é por onde se
+   COMEÇA. Antes o jogo abria já no máximo, e os primeiros quadros são os mais
+   caros que ele vai desenhar: shader compilando, textura subindo, cache frio.
+   Numa placa modesta esse pico é justamente o que estoura o watchdog de vídeo do
+   sistema, e quando o watchdog dispara quem perde o contexto é o navegador
+   inteiro — depois disso nenhuma página 3D abre até reiniciar.
+   `adaptQuality` sobe daqui até o teto assim que a taxa de quadros permite, em
+   um a dois segundos numa máquina que aguenta. Quem tem folga não perde nada;
+   quem não tem, não leva o tranco. */
+let curPR=Math.min(devicePixelRatio,1);
 function applySize(){
   renderer.setPixelRatio(curPR);
   camera.aspect=innerWidth/innerHeight; camera.updateProjectionMatrix();
@@ -3407,7 +3509,17 @@ const TRACKS=[
           [  60, -30],[  10, -90],[ -70, -95],[-130, -40],[-140,  50],
           [-190, 130],[-280, 160],[-350, 110],[-360,  10],[-320, -90],
           [-280,-190],[-300,-300],[-200,-370],[ -70,-380]],
-    elev:u=>19*Math.sin(TAU*u)+8*Math.sin(TAU*u*2+.8)+2.6*Math.sin(TAU*u*5+1.4),
+    /* O DESNÍVEL É O MESMO — o circuito inteiro é que subiu 26 m.
+       As três ondas somam ±29,6 m em torno do ZERO, contra ±9,6 da baía e ±6,8
+       do cânion: o alpino oscila três vezes mais que os outros dois, e mergulhava
+       a −25,2. Só que existe um CHÃO DISTANTE — um plano de 7 km assentado em
+       `GROUND_Y−0,18`, ou seja −9,18 — e um terço do traçado (333 das 1100
+       amostras) corria POR BAIXO dele: da vista de cima meio circuito aparecia
+       afogado num lençol branco, e o kart, que segue a pista de verdade, passava
+       por baixo do chão que se vê. O deslocamento tira o traçado inteiro para
+       cima do plano sem encostar na parte boa disto, que são os 45 m de subida e
+       descida entre o ponto mais alto e o mais baixo. */
+    elev:u=>26+19*Math.sin(TAU*u)+8*Math.sin(TAU*u*2+.8)+2.6*Math.sin(TAU*u*5+1.4),
     ground:'snow', hazard:'snowman', scenery:'alpine',
     curb:['#2f6fe2','#f2f4f8'], wall:['#f4f8ff','#2f6fe2'],
     roadTint:0xf0f4ff, ambience:'vento · sinos · neve caindo',
@@ -13904,6 +14016,8 @@ function tick(now){
   dt=clamp(dt,0,0.05);
   G.time+=dt;
 
+  // sem contexto de vídeo não há o que desenhar; 04 já avisou o jogador na tela
+  if(!mtlCtxVivo) return;
   // o primeiro quadro pode chegar antes do circuito existir
   if(!TRACK) return;
   if(G.state==='paused'){ composer.render(); return; }
@@ -14037,7 +14151,9 @@ function adaptQuality(dt){
   if(fps>72 && !bloom.enabled){ bloom.enabled=true; prCooldown=3; return; }
   let target=curPR;
   if(fps<48 && curPR>PR_MIN)          target=Math.max(PR_MIN,curPR-0.18);
-  else if(fps>58 && curPR<PR_MAX_USER)target=Math.min(PR_MAX_USER,curPR+0.10);
+  // subida um pouco mais decidida: agora o jogo ABRE embaixo e precisa chegar
+  // ao teto rápido em quem tem folga, senão a partida inteira fica borrada
+  else if(fps>58 && curPR<PR_MAX_USER)target=Math.min(PR_MAX_USER,curPR+0.18);
   if(Math.abs(target-curPR)>0.01){
     curPR=target; prCooldown=1.2;
     applySize();
