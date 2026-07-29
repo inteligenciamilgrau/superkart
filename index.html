@@ -2971,14 +2971,20 @@ function mtlFitShadow(){
      ±95, porque ele fica à frente da câmera em vez de atrás, num pedaço de
      pista que não está no quadro. */
   /* ALTITUDE. O teto de 200 nasceu quando a tomada mais aberta do jogo era a
-     largada aérea, a uns 35 m. O modo Exploração sobe a meio quilômetro para
-     mostrar o circuito inteiro, e ali o quadro cobre uns 800 m de terreno: tudo
-     que passa de 200 cai fora do mapa de sombra e, como a amostragem grampeia na
-     borda da textura, o que está fora vem ESCURO — o circuito inteiro aparecia
-     dentro de um disco de sombra. O termo só liga acima de 60 m de altura, então
-     corrida e câmera de menu ficam com exatamente o volume de antes. */
-  const alto=Math.max(0,(camera.position.y-CFG.GROUND_Y)-60);
-  const ext=clamp(82+260*down*down+spd*0.28+alto*0.90,82,620);
+     largada aérea, a uns 35 m. O modo Exploração sobe a meio quilômetro, e ali o
+     quadro cobre uns 800 m de terreno: o que passa do volume cai fora do mapa de
+     sombra e, como a amostragem grampeia na borda da textura, vem ESCURO — era o
+     disco de sombra em volta do circuito inteiro.
+     A primeira correção foi esticar o volume até 620. Errada, e perigosa: a
+     caixa de sombra é o FRUSTUM DO PASSE DE SOMBRA, e esticá-la dez vezes em
+     área arrasta a cenografia inteira para dentro dele. O passe que desenhava
+     algumas dezenas de objetos passa a desenhar todos — justo no modo em que o
+     jogador fica parado olhando, e num quadro que já é o mais caro do jogo.
+     Quem desliga a sombra em voo alto é `updateFreeCamera`, em 09, e NÃO esta
+     função: `updateMatrices` só é chamado enquanto a luz projeta sombra, então
+     desligar aqui dentro seria uma porta de mão única — uma vez fechada, esta
+     função nunca mais rodaria para reabri-la. */
+  const ext=clamp(82+260*down*down+spd*0.28,82,200);
   shdCen.copy(camera.position).addScaledVector(shdFwd,ext*0.60);
   shdCen.y-=ext*0.10;   // o centro desce para o chão, não para o horizonte
 
@@ -10049,8 +10055,24 @@ const shellMatR=new THREE.MeshPhysicalMaterial({color:0xff2f3e,roughness:.15,met
   emissive:0x600008,emissiveIntensity:.6,envMapIntensity:1.8});
 const shellMatB=new THREE.MeshStandardMaterial({color:0xfff2d8,roughness:.4,metalness:.1,envMapIntensity:1});
 const bananaMat=new THREE.MeshPhysicalMaterial({color:0xffdf3a,roughness:.28,metalness:.1,clearcoat:.8,envMapIntensity:1.3});
+/* O cabinho ganhava material NOVO a cada banana solta. Numa corrida de três
+   voltas ninguém percebe; a Exploração roda com `G.laps=99` e oito karts
+   soltando item enquanto o jogador estiver olhando a paisagem. Material é
+   compartilhado — todos os cabinhos são iguais. */
+const bananaStemMat=new THREE.MeshStandardMaterial({color:0x5b4620,roughness:.9});
+/* TETO DE PROJÉTEIS. Casco e banana não tinham limite nenhum: a caixa falsa
+   tinha (12) e as outras duas não. Numa corrida normal o teto nunca é atingido,
+   porque a corrida acaba; num modo que não acaba, o que segura a conta é isto.
+   Ao estourar, o mais VELHO sai — que é o que o jogador espera, e é também o que
+   estava prestes a expirar de qualquer forma. */
+const MAX_BANANAS=28, MAX_SHELLS=18;
+const shellGlowMatG=new THREE.SpriteMaterial({map:SHELL_GLOW,transparent:true,
+  depthWrite:false,blending:THREE.AdditiveBlending,opacity:.42});
+const shellGlowMatR=new THREE.SpriteMaterial({map:RED_GLOW,transparent:true,
+  depthWrite:false,blending:THREE.AdditiveBlending,opacity:.42});
 
 function spawnShell(owner,red){
+  if(SHELLS.length>=MAX_SHELLS){ removeObj(SHELLS[0]); SHELLS.shift(); }
   const g=new THREE.Group();
   /* Casco vindo da fábrica de 07 (`kartShellMesh`), a mesma que monta os
      satélites em órbita. Antes era uma esfera de 1.05 de raio com um halo de 5 m
@@ -10061,8 +10083,11 @@ function spawnShell(owner,red){
      plastrão), e o halo caiu para pouco mais que o próprio diâmetro: ele volta a
      ser um brilho em volta da peça em vez de substituir a peça. */
   const s=kartShellMesh(red?shellMatR:shellMatG,shellMatB,.60); g.add(s);
-  const gl=new THREE.Sprite(new THREE.SpriteMaterial({map:red?RED_GLOW:SHELL_GLOW,
-    transparent:true,depthWrite:false,blending:THREE.AdditiveBlending,opacity:.42}));
+  /* Material do halo COMPARTILHADO por cor. Era um `SpriteMaterial` novo por
+     casco disparado, e `removeObj` só olha malha — sprite não é malha, então
+     ninguém o descartava nunca. Nada anima essa opacidade por casco, então dois
+     materiais bastam para o jogo inteiro. */
+  const gl=new THREE.Sprite(red?shellGlowMatR:shellGlowMatG);
   gl.scale.set(1.9,1.9,1); g.add(gl);
   const fwd=new THREE.Vector3(Math.sin(owner.yaw),0,Math.cos(owner.yaw));
   const pos=owner.pos.clone().addScaledVector(fwd,4.2); pos.y+=1.0;
@@ -10081,11 +10106,11 @@ function spawnShell(owner,red){
     safe:.22,bob:0,red:!!red,target,bounces:0});
 }
 function spawnBanana(owner){
+  if(BANANAS.length>=MAX_BANANAS){ removeObj(BANANAS[0]); BANANAS.shift(); }
   const g=new THREE.Group();
   const b=new THREE.Mesh(new THREE.CapsuleGeometry(.42,.95,5,12),bananaMat);
   b.rotation.z=Math.PI/2.3; b.rotation.x=.3; b.castShadow=true; g.add(b);
-  const t=new THREE.Mesh(new THREE.CylinderGeometry(.09,.13,.4,6),
-    new THREE.MeshStandardMaterial({color:0x5b4620,roughness:.9}));
+  const t=new THREE.Mesh(new THREE.CylinderGeometry(.09,.13,.4,6),bananaStemMat);
   t.position.set(.55,.42,0); t.rotation.z=-.7; g.add(t);
   const fwd=new THREE.Vector3(Math.sin(owner.yaw),0,Math.cos(owner.yaw));
   const pos=owner.pos.clone().addScaledVector(fwd,-4.4);
@@ -10118,7 +10143,17 @@ function updateFakes(dt){
   }
   fakeInst.instanceMatrix.needsUpdate=true;
 }
-function removeObj(o){ world.remove(o.g); o.g.traverse(c=>{ if(c.isMesh){c.geometry.dispose();} }); }
+/* Devolve a geometria do projétil. Os MATERIAIS não entram aqui de propósito:
+   depois desta rodada todos os que os projéteis usam são compartilhados
+   (`bananaMat`, `bananaStemMat`, `shellMat*`, `shellGlowMat*`), e descartar um
+   material compartilhado deixaria o próximo casco sem material. Antes o cabinho
+   da banana e o halo do casco nasciam com material próprio a cada disparo e
+   ninguém os descartava — em corrida de três voltas some no ruído, mas a
+   Exploração roda com `G.laps=99` e oito karts soltando item sem parar. */
+function removeObj(o){
+  world.remove(o.g);
+  o.g.traverse(c=>{ if(c.isMesh&&c.geometry) c.geometry.dispose(); });
+}
 
 /* ===================== MENSAGENS E FLASHES ===================== */
 function msg(text,cls,dur){
@@ -11619,7 +11654,7 @@ function freeCamStart(){
   freeCamGoTo(0);
   s.on=true;
 }
-function freeCamStop(){ camFree.on=false; }
+function freeCamStop(){ camFree.on=false; sun.castShadow=true; }   // devolve a sombra ao sair
 function updateFreeCamera(dt){
   const s=camFree;
   const K=n=>keys[n]?1:0;
@@ -11660,6 +11695,14 @@ function updateFreeCamera(dt){
   _fcW.set(s.pos.x,gy,s.pos.z);
   sun.position.copy(lightDir).multiplyScalar(250).add(_fcW);
   sun.target.position.copy(_fcW); sun.target.updateMatrixWorld();
+  /* SOMBRA DESLIGA EM VOO ALTO. A caixa do mapa de sombra é o frustum do passe
+     de sombra: esticá-la para cobrir o circuito visto de 500 m arrastaria a
+     cenografia inteira para dentro dele, num modo em que o jogador fica parado
+     olhando. E a essa altura a sombra de um kart ou de um pinheiro não chega a
+     um pixel. Acima de 150 m o passe simplesmente não acontece.
+     Fica AQUI, e não em `mtlFitShadow`: aquela função só roda enquanto a luz
+     projeta sombra, então desligar lá dentro nunca mais se desfaria. */
+  sun.castShadow=(s.pos.y-gy)<150;
 }
 
 /* ===================== CÂMERA DA DEMONSTRAÇÃO =====================
