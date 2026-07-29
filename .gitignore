@@ -1,0 +1,103 @@
+# ---------------------------------------------------------------
+# Super Kart Rush 3D
+# O jogo é um único arquivo: index.html
+# Tudo abaixo é gerado localmente e não deve ir para o repositório.
+# ---------------------------------------------------------------
+
+# --- oficina, não produto ---
+# O repositório publica o JOGO. `_dev/` é a bancada de trabalho — código-fonte
+# modular, sondas de teste, harness, capturas, dumps e a cópia local do three.js
+# — e fica inteira LOCAL, por decisão do dono do projeto. O que o GitHub Pages
+# precisa para servir o jogo é só o `index.html` da raiz, que é autossuficiente.
+_dev/
+
+# --- capturas e gravações ---
+/screenshots/
+/captures/
+*.mp4
+*.mkv
+*.webm
+*.gif
+
+# --- dependências / build (caso o projeto ganhe tooling depois) ---
+node_modules/
+bower_components/
+dist/
+build/
+out/
+.cache/
+.parcel-cache/
+.vite/
+*.tsbuildinfo
+
+# --- logs e relatórios ---
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+lerna-debug.log*
+report.*.json
+
+# --- variáveis de ambiente e segredos ---
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+secrets.json
+credentials.json
+
+# --- editores e IDEs ---
+.vscode/*
+!.vscode/extensions.json
+!.vscode/settings.example.json
+.idea/
+*.iml
+*.sublime-workspace
+*.sublime-project
+*.swp
+*.swo
+*~
+.history/
+
+# --- ferramentas de IA / assistentes ---
+.claude/
+.cursor/
+.aider*
+.continue/
+
+# --- sistema operacional ---
+# Windows
+Thumbs.db
+Thumbs.db:encryptable
+ehthumbs.db
+ehthumbs_vista.db
+Desktop.ini
+desktop.ini
+$RECYCLE.BIN/
+*.lnk
+*.stackdump
+# macOS
+.DS_Store
+.DS_Store?
+.AppleDouble
+.LSOverride
+._*
+.Spotlight-V100
+.Trashes
+# Linux
+.directory
+.Trash-*
+.nfs*
+
+# --- temporários ---
+tmp/
+temp/
+*.tmp
+*.temp
+*.bak
+*.orig
+*.rej

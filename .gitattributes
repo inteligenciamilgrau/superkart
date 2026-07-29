@@ -1,0 +1,24 @@
+# Normaliza fim de linha: LF no repositório, nativo no working tree.
+# Evita que o projeto vire um diff gigante ao trocar de máquina (Windows/Linux/macOS).
+* text=auto eol=lf
+
+*.html   text eol=lf
+*.js     text eol=lf
+*.css    text eol=lf
+*.json   text eol=lf
+*.md     text eol=lf
+
+# Binários: nunca converter
+*.png    binary
+*.jpg    binary
+*.jpeg   binary
+*.gif    binary
+*.webp   binary
+*.ico    binary
+*.mp3    binary
+*.ogg    binary
+*.wav    binary
+*.mp4    binary
+*.woff   binary
+*.woff2  binary
+*.ttf    binary
